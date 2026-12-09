@@ -7,6 +7,8 @@
 #include <linux/types.h>
 #include <linux/kdev_t.h>
 #include <linux/fs.h>
+#include <linux/cdev.h>
+#include <linux/slab.h>
 
 MODULE_LICENSE("GPL");
 
@@ -15,17 +17,23 @@ dev_t dev;
 #define driver_name "simon_driver"
 
 /* fop decls. */
-static ssize_t simon_read(struct file*, char __user*, size_t, loff_t*);
-static ssize_t simon_write(struct file*, const char __user*, size_t, loff_t*);
-int open simon_open(struct inode*, struct file*);
+//static ssize_t simon_read(struct file*, char __user*, size_t, loff_t*);
+//static ssize_t simon_write(struct file*, const char __user*, size_t, loff_t*);
+//static int simon_open(struct inode*, struct file*);
+
+/* _simon_dev struct, only containes cdev info right now. */
+struct _simon_dev {
+	struct cdev cdev;
+};
+struct _simon_dev *simon_dev;
 
 /* File operations for the simon_driver. */
 struct file_operations simon_fops = {
 	/* Cache performance based on ordering? */
 	.owner = THIS_MODULE,
-	.open = simon_open,
-	.read = simon_read,
-	.write = simon_write,
+//	.open = simon_open,
+//	.read = simon_read,
+//	.write = simon_write,
 };
 
 static int __init simon_init(void) {
@@ -34,19 +42,31 @@ static int __init simon_init(void) {
 	/* Dynamically allocate a major number. */
 	int result = alloc_chrdev_region(&dev, 0, minor_nums, driver_name);
 	if(result < 0) {
-		printk(KERN_WARNING "FAILED\n");
+		printk(KERN_WARNING "Failed to allocate chrdev region.\n");
 		return result;
 	}
 
+	/* Obtain the dyncamically allocated major and minor numbers. */
 	int major = MAJOR(dev);
 	int minor = MINOR(dev);
 	printk(KERN_ALERT "MAJOR: %d, MINOR: %d\n", major, minor);
+
+	/* Register the chrdev. */
+	simon_dev = (struct _simon_dev *) kzalloc(sizeof(struct _simon_dev), GFP_KERNEL);
+	cdev_init(&simon_dev -> cdev, &simon_fops);
+	simon_dev -> cdev.owner = THIS_MODULE;
+	int err = cdev_add(&simon_dev -> cdev, dev, minor_nums);
+	if(err < 0) {
+		printk(KERN_WARNING "Failed to add cdev. \n");
+		return err;
+	}
 
 	return 0;
 }
 
 static void __exit simon_exit(void) {
 	printk(KERN_ALERT "GOODBYE\n");
+	cdev_del(&simon_dev -> cdev);
 
 	/* Unregister the devices that we allocated. */
 	unregister_chrdev_region(dev, minor_nums);
