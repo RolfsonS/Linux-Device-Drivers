@@ -9,6 +9,7 @@
 #include <linux/fs.h>
 #include <linux/cdev.h>
 #include <linux/slab.h>
+#include <linux/device.h>
 
 MODULE_LICENSE("GPL");
 
@@ -26,6 +27,7 @@ struct _simon_dev {
 	struct cdev cdev;
 };
 struct _simon_dev *simon_dev;
+struct class *simon_class;
 
 /* File operations for the simon_driver. */
 struct file_operations simon_fops = {
@@ -51,7 +53,9 @@ static int __init simon_init(void) {
 	int minor = MINOR(dev);
 	printk(KERN_ALERT "MAJOR: %d, MINOR: %d\n", major, minor);
 
-	/* Register the chrdev. */
+	/* Register the chrdev.
+	 * I guess it used to be the case register_chrdev was called, but kernel maintained 
+	 * the struct the entire time (on top of other issues). */
 	simon_dev = (struct _simon_dev *) kzalloc(sizeof(struct _simon_dev), GFP_KERNEL);
 	cdev_init(&simon_dev -> cdev, &simon_fops);
 	simon_dev -> cdev.owner = THIS_MODULE;
@@ -61,15 +65,27 @@ static int __init simon_init(void) {
 		return err;
 	}
 
+	/* Class is a higher level view of a device. 
+	 * The kernel is some black magic wow. */
+	simon_class = class_create(driver_name);
+	device_create(simon_class, NULL, dev, NULL, driver_name);
+
 	return 0;
 }
 
 static void __exit simon_exit(void) {
 	printk(KERN_ALERT "GOODBYE\n");
+
+	/* Destroy the class and delete the device. */
+	device_destroy(simon_class, dev);
+	class_destroy(simon_class);
 	cdev_del(&simon_dev -> cdev);
 
 	/* Unregister the devices that we allocated. */
 	unregister_chrdev_region(dev, minor_nums);
+
+	/* Free the memory we alloc'd. */
+	kfree(simon_dev);
 }
 
 module_init(simon_init);
