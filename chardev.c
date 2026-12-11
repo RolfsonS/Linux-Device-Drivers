@@ -18,9 +18,10 @@ dev_t dev;
 #define driver_name "simon_driver"
 
 /* fop decls. */
-//static ssize_t simon_read(struct file*, char __user*, size_t, loff_t*);
-//static ssize_t simon_write(struct file*, const char __user*, size_t, loff_t*);
-//static int simon_open(struct inode*, struct file*);
+static ssize_t simon_read(struct file*, char __user*, size_t, loff_t*);
+static ssize_t simon_write(struct file*, const char __user*, size_t, loff_t*);
+static int simon_open(struct inode*, struct file*);
+static int simon_release(struct inode*, struct file*);
 
 /* _simon_dev struct, only containes cdev info right now. */
 struct _simon_dev {
@@ -33,9 +34,10 @@ struct class *simon_class;
 struct file_operations simon_fops = {
 	/* Cache performance based on ordering? */
 	.owner = THIS_MODULE,
-//	.open = simon_open,
-//	.read = simon_read,
-//	.write = simon_write,
+	.open = simon_open,
+	.release = simon_release,
+	.read = simon_read,
+	.write = simon_write,
 };
 
 static int __init simon_init(void) {
@@ -88,5 +90,40 @@ static void __exit simon_exit(void) {
 	kfree(simon_dev);
 }
 
+int simon_open(struct inode *inode, struct file *filp) {
+	/* Write to indicate we are opening the file. */
+	struct _simon_dev *sd;
+	sd = container_of(inode -> i_cdev, struct _simon_dev, cdev);
+	
+	/* Set the filp private data field to sd. 
+	 * This makes it easier to access this field in the future. */
+	filp -> private_data = sd;
+
+	printk(KERN_WARNING "OPENING SIMON_DEV\n");
+	return 0;
+}
+
+int simon_release(struct inode *inode, struct file *filp) {
+	printk("RELEASING");
+	return 0;
+}
+
+static ssize_t simon_read(struct file *filp, char __user *buff,
+		size_t count, loff_t *offp) {
+	
+	return 0;
+}
+
+static ssize_t simon_write(struct file *filp, char __user *buff,
+		size_t count, loff_t *offp) {
+
+	return 0;
+}
+
 module_init(simon_init);
 module_exit(simon_exit);
+
+
+
+
+
