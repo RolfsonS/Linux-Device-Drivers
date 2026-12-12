@@ -10,6 +10,7 @@
 #include <linux/cdev.h>
 #include <linux/slab.h>
 #include <linux/device.h>
+#include <linux/uaccess.h>
 
 MODULE_LICENSE("GPL");
 
@@ -29,6 +30,7 @@ struct _simon_dev {
 };
 struct _simon_dev *simon_dev;
 struct class *simon_class;
+void *simon_buff;
 
 /* File operations for the simon_driver. */
 struct file_operations simon_fops = {
@@ -98,26 +100,56 @@ int simon_open(struct inode *inode, struct file *filp) {
 	/* Set the filp private data field to sd. 
 	 * This makes it easier to access this field in the future. */
 	filp -> private_data = sd;
+	
+	/* Also, alloc 4 KB of memory for data. */
+	simon_buff = kzalloc(4096, GFP_KERNEL);
 
 	printk(KERN_WARNING "OPENING SIMON_DEV\n");
 	return 0;
 }
 
 int simon_release(struct inode *inode, struct file *filp) {
-	printk("RELEASING");
+	printk(KERN_WARNING "RELEASING");
+
+	/* Free our alloc'd memory. */
+	kfree(simon_buff);
 	return 0;
 }
 
+/* For both methods, filp is the file pointer and count is the size 
+ * of the data requested. 
+ *
+ * buff argument points to the user buffer holding the data. */
 static ssize_t simon_read(struct file *filp, char __user *buff,
 		size_t count, loff_t *offp) {
+	printk(KERN_WARNING "READING!\n");
+	ssize_t retval = 0;
+
+	/* TODO: In the case of no data, this should block. */
 	
-	return 0;
+	/* For reading, always just read from the start of the buffer. */
+	if(copy_to_user(buff, simon_buff, count)) {
+		retval = -EFAULT;
+		goto out;
+	}
+	retval = count;	
+out:
+	return retval;
 }
 
-static ssize_t simon_write(struct file *filp, char __user *buff,
+static ssize_t simon_write(struct file *filp, const char __user *buff,
 		size_t count, loff_t *offp) {
+	printk(KERN_WARNING "WRITING!\n");
+	ssize_t retval = 0;
 
-	return 0;
+	/* Just copy to buffer right now, do not update the offset. */
+	if(copy_from_user(simon_buff, buff, count)) {
+		retval = -EFAULT;
+		goto out;
+	}
+	retval = count;	
+out:
+	return retval;
 }
 
 module_init(simon_init);
