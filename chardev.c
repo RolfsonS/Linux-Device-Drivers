@@ -1,6 +1,12 @@
 /* A simple implementation for a character device driver. 
  *
- * After this has ran, see /proc/devices for the char dev "simon_driver". */
+ * After this has ran, see /proc/devices for the char dev "simon_driver".
+ *
+ * read() will read the contents of the entire buffer, starting from pos 0, 
+ * until the last valid position. 
+ *
+ * write() continously writes to the same position, wrapping around to the start
+ * of the buffer if required. */
 
 #include <linux/init.h>
 #include <linux/module.h>
@@ -17,6 +23,7 @@ MODULE_LICENSE("GPL");
 dev_t dev;
 #define minor_nums 1u
 #define driver_name "simon_driver"
+#define SIMON_SIZE 4096u
 
 /* fop decls. */
 static ssize_t simon_read(struct file*, char __user*, size_t, loff_t*);
@@ -74,6 +81,9 @@ static int __init simon_init(void) {
 	simon_class = class_create(driver_name);
 	device_create(simon_class, NULL, dev, NULL, driver_name);
 
+	/* Also, alloc 4 KB of memory for data. */
+	simon_buff = kzalloc(SIMON_SIZE, GFP_KERNEL);
+	
 	return 0;
 }
 
@@ -90,6 +100,7 @@ static void __exit simon_exit(void) {
 
 	/* Free the memory we alloc'd. */
 	kfree(simon_dev);
+	kfree(simon_buff);
 }
 
 int simon_open(struct inode *inode, struct file *filp) {
@@ -100,19 +111,13 @@ int simon_open(struct inode *inode, struct file *filp) {
 	/* Set the filp private data field to sd. 
 	 * This makes it easier to access this field in the future. */
 	filp -> private_data = sd;
-	
-	/* Also, alloc 4 KB of memory for data. */
-	simon_buff = kzalloc(4096, GFP_KERNEL);
-
 	printk(KERN_WARNING "OPENING SIMON_DEV\n");
+
 	return 0;
 }
 
 int simon_release(struct inode *inode, struct file *filp) {
 	printk(KERN_WARNING "RELEASING");
-
-	/* Free our alloc'd memory. */
-	kfree(simon_buff);
 	return 0;
 }
 
@@ -121,39 +126,69 @@ int simon_release(struct inode *inode, struct file *filp) {
  *
  * buff argument points to the user buffer holding the data. */
 static ssize_t simon_read(struct file *filp, char __user *buff,
-		size_t count, loff_t *offp) {
+		size_t count, loff_t *f_pos) {
 	printk(KERN_WARNING "READING!\n");
 	ssize_t retval = 0;
 
-	/* TODO: In the case of no data, this should block. */
-	
+	/* Check to see if there is nothing left to read in the buffer.
+	 * Returning 0 to US tells the calling program to stop. */
+	if(*f_pos >= SIMON_SIZE) {
+		goto out;
+	}
+
 	/* For reading, always just read from the start of the buffer. */
-	if(copy_to_user(buff, simon_buff, count)) {
+	if(copy_to_user(buff, simon_buff, SIMON_SIZE)) {
 		retval = -EFAULT;
 		goto out;
 	}
-	retval = count;	
+	*f_pos += count;
+	retval = count;
 out:
+	printk("offp: %lld\n", *f_pos);
 	return retval;
 }
 
 static ssize_t simon_write(struct file *filp, const char __user *buff,
-		size_t count, loff_t *offp) {
+		size_t count, loff_t *f_pos) {
 	printk(KERN_WARNING "WRITING!\n");
 	ssize_t retval = 0;
+	size_t local_count = count;
 
-	/* Just copy to buffer right now, do not update the offset. */
-	if(copy_from_user(simon_buff, buff, count)) {
-		retval = -EFAULT;
-		goto out;
+	/* Continuously overlap the buffer. */
+	while(local_count) {
+		/* Just copy to buffer right now, do not update the offset. */
+		if(local_count >= SIMON_SIZE) {
+			if(copy_from_user(simon_buff, buff, SIMON_SIZE)) {
+				retval = -EFAULT;
+				goto out;
+			}
+			local_count -= SIMON_SIZE;
+			continue;
+		}
+		if(copy_from_user(simon_buff, buff, local_count)) {
+			retval = -EFAULT;
+			goto out;
+		}
+		break;
 	}
-	retval = count;	
+	retval = count;
 out:
 	return retval;
 }
 
+/* Notes-----
+ * What I have discovered is that most of the common bash commands call there own open/close calls. 
+ * This means that a new struct file is created in every instance. So, ensure userspace gets its expected values
+ * from the driver. For example, I wanted to read() this driver and always return the full buffer. However, this 
+ * becomes hard, as we eventually have to return 0 indicating EOF. 
+ *
+ * Let userspace handle that stuff. As each new bash command gets a new filp, f_pos also resets. So my idea of
+ * maintaining a global state across different commands is possible, but is not feasible due to the contract with US. */
+
+
 module_init(simon_init);
 module_exit(simon_exit);
+
 
 
 
