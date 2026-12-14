@@ -6,7 +6,11 @@
  * until the last valid position. 
  *
  * write() continously writes to the same position, wrapping around to the start
- * of the buffer if required. */
+ * of the buffer if required. 
+ *
+ * Also -- some work being done using /proc
+ * The interface used in LDD3 was replaced with some other calls. 
+ * /proc will be used for debugging until I figure out sysfs. */
 
 #include <linux/init.h>
 #include <linux/module.h>
@@ -17,6 +21,9 @@
 #include <linux/slab.h>
 #include <linux/device.h>
 #include <linux/uaccess.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <linux/ioctl.h>
 
 MODULE_LICENSE("GPL");
 
@@ -48,6 +55,19 @@ struct file_operations simon_fops = {
 	.read = simon_read,
 	.write = simon_write,
 };
+
+/* Decl for /proc show operation. */
+static int simon_show(struct seq_file*, void*);
+
+/* Command numbers for ioctl. 
+ * See /Documenation/userspace-api/ioctl/ioctl-number.rst for free MAGIC.
+ * 'x' seems to be free, so I will use it. */
+#define SIMON_IOC_MAGIC 'x'
+
+/* These will all just be different prints until functionality is added. */
+#define SIMON_IOCTEST1 _IO(SIMON_IOC_MAGIC, 0)
+#define SIMON_ICOTEST2 _IO(SIMON_IOC_MAGIC, 1)
+
 
 static int __init simon_init(void) {
 	printk(KERN_ALERT "Starting Driver!\n");
@@ -84,6 +104,11 @@ static int __init simon_init(void) {
 	/* Also, alloc 4 KB of memory for data. */
 	simon_buff = kzalloc(SIMON_SIZE, GFP_KERNEL);
 	
+	/* Add to the /proc directory. 
+	 * takes (name, mode, parent, show), is a macro, and expands to 
+	 * proc_create_single_data()! */
+	proc_create_single("simon_info", 0444, NULL, simon_show);
+
 	return 0;
 }
 
@@ -101,6 +126,9 @@ static void __exit simon_exit(void) {
 	/* Free the memory we alloc'd. */
 	kfree(simon_dev);
 	kfree(simon_buff);
+
+	/* Remove the /proc entry. */
+	remove_proc_entry("simon_info", NULL);
 }
 
 int simon_open(struct inode *inode, struct file *filp) {
@@ -174,6 +202,11 @@ static ssize_t simon_write(struct file *filp, const char __user *buff,
 	retval = count;
 out:
 	return retval;
+}
+
+static int simon_show(struct seq_file *s, void *v) {
+	seq_printf(s, "Buffer size: %d\n", SIMON_SIZE);
+	return 0;
 }
 
 /* Notes-----
