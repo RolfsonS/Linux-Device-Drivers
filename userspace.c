@@ -4,9 +4,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <linux/ioctl.h>
+#include <sys/ioctl.h>
+
+/* IOCTL for this driver. */
+#define SIMON_IOC_MAGIC 'x'
+#define SIMON_IOTEST1 _IO(SIMON_IOC_MAGIC, 0)
+#define SIMON_IOTEST2 _IO(SIMON_IOC_MAGIC, 1)
+
 
 int main() {
-	char *buff = malloc(256);
+ 	char *buff = (char*) malloc(256);
 	int sd = open("/dev/simon_driver", O_RDWR);
 	if(sd < 0) {
 		printf("Error opening file \n");
@@ -15,7 +23,11 @@ int main() {
 
 	/* Copy contents to buff, and display first 16.
 	 * Should be all 0's due to kzalloc call in kernel. */
-	read(sd, buff, 256);
+	if(read(sd, buff, 256) < 0) {
+		printf("Error reading file\n");
+		return 2;
+	}
+
 	printf("READ 1: ------------\n");
 	for(size_t i = 0; i < 16; i++) {
 		printf("0x%x\n", *(buff+ i));
@@ -31,7 +43,11 @@ int main() {
 	for(size_t i = 0; i < 16; i++) {
 		printf("0x%x\n", *(buff + i));
 	}
-	
+
+	/* Test our ioctl commands. */
+	ioctl(sd, SIMON_IOTEST1);
+	ioctl(sd, SIMON_IOTEST2);
+
 	close(sd);
 	free(buff);
 	return 0;

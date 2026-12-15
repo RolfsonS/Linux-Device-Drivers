@@ -37,6 +37,7 @@ static ssize_t simon_read(struct file*, char __user*, size_t, loff_t*);
 static ssize_t simon_write(struct file*, const char __user*, size_t, loff_t*);
 static int simon_open(struct inode*, struct file*);
 static int simon_release(struct inode*, struct file*);
+static long simon_unlocked_ioctl(struct file*, unsigned int, unsigned long);
 
 /* _simon_dev struct, only containes cdev info right now. */
 struct _simon_dev {
@@ -46,7 +47,9 @@ struct _simon_dev *simon_dev;
 struct class *simon_class;
 void *simon_buff;
 
-/* File operations for the simon_driver. */
+/* File operations for the simon_driver.
+ *
+ * It seems like .ioctl was changed to .unlock_ioctl -- issues with the big kernel lock. */
 struct file_operations simon_fops = {
 	/* Cache performance based on ordering? */
 	.owner = THIS_MODULE,
@@ -54,6 +57,7 @@ struct file_operations simon_fops = {
 	.release = simon_release,
 	.read = simon_read,
 	.write = simon_write,
+	.unlocked_ioctl = simon_unlocked_ioctl,
 };
 
 /* Decl for /proc show operation. */
@@ -61,12 +65,14 @@ static int simon_show(struct seq_file*, void*);
 
 /* Command numbers for ioctl. 
  * See /Documenation/userspace-api/ioctl/ioctl-number.rst for free MAGIC.
- * 'x' seems to be free, so I will use it. */
+ * 'x' seems to be free, so I will use it.
+ *
+ * These must also be redefined in US. */
 #define SIMON_IOC_MAGIC 'x'
 
 /* These will all just be different prints until functionality is added. */
-#define SIMON_IOCTEST1 _IO(SIMON_IOC_MAGIC, 0)
-#define SIMON_ICOTEST2 _IO(SIMON_IOC_MAGIC, 1)
+#define SIMON_IOTEST1 _IO(SIMON_IOC_MAGIC, 0)
+#define SIMON_IOTEST2 _IO(SIMON_IOC_MAGIC, 1)
 
 
 static int __init simon_init(void) {
@@ -164,8 +170,9 @@ static ssize_t simon_read(struct file *filp, char __user *buff,
 		goto out;
 	}
 
-	/* For reading, always just read from the start of the buffer. */
-	if(copy_to_user(buff, simon_buff, SIMON_SIZE)) {
+	/* For reading, always just read from the start of the buffer.
+	 * There is a subtle bug here.*/
+	if(copy_to_user(buff, simon_buff, count)) {
 		retval = -EFAULT;
 		goto out;
 	}
@@ -202,6 +209,24 @@ static ssize_t simon_write(struct file *filp, const char __user *buff,
 	retval = count;
 out:
 	return retval;
+}
+
+/* If this is extended -- reasoning about restricted operations and access control. 
+ * For now, simple printing works fine. */
+static long simon_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned long arg) {
+	switch(cmd) {
+		case SIMON_IOTEST1:
+			printk("IO test 1\n");
+			break;
+
+		case SIMON_IOTEST2:
+			printk("IO test 2\n");
+			break;
+
+		default:	
+			return -ENOTTY;
+	}
+	return 0;
 }
 
 static int simon_show(struct seq_file *s, void *v) {
