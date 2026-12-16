@@ -24,6 +24,8 @@
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 #include <linux/ioctl.h>
+#include <linux/wait.h>
+#include <linux/sched.h>
 
 MODULE_LICENSE("GPL");
 
@@ -74,6 +76,9 @@ static int simon_show(struct seq_file*, void*);
 #define SIMON_IOTEST1 _IO(SIMON_IOC_MAGIC, 0)
 #define SIMON_IOTEST2 _IO(SIMON_IOC_MAGIC, 1)
 
+/* Used for sleeping. */
+static DECLARE_WAIT_QUEUE_HEAD(simon_queue);
+static int simon_lock = 0;
 
 static int __init simon_init(void) {
 	printk(KERN_ALERT "Starting Driver!\n");
@@ -158,7 +163,12 @@ int simon_release(struct inode *inode, struct file *filp) {
 /* For both methods, filp is the file pointer and count is the size 
  * of the data requested. 
  *
- * buff argument points to the user buffer holding the data. */
+ * buff argument points to the user buffer holding the data.
+ *
+ * Never sleep while running in an atomic context. 
+ *
+ * Potentially add block/non-blocking here as well, provided by flags in open,
+ * and accesses in a filp field. */
 static ssize_t simon_read(struct file *filp, char __user *buff,
 		size_t count, loff_t *f_pos) {
 	printk(KERN_WARNING "READING!\n");
@@ -170,8 +180,17 @@ static ssize_t simon_read(struct file *filp, char __user *buff,
 		goto out;
 	}
 
+	/* If f_pos == 0, nothing has been written, so sleep. */
+	if(!*f_pos) {
+		printk(KERN_WARNING "process %i (%s) going to sleep\n",
+			current -> pid, current -> comm);
+		wait_event_interruptible(simon_queue, simon_lock != 0);
+		simon_lock = 1;
+	}
+
 	/* For reading, always just read from the start of the buffer.
-	 * There is a subtle bug here.*/
+	 * There is a subtle bug here.
+	 * We also read the full buffer -- lots to work out between read/write. */
 	if(copy_to_user(buff, simon_buff, count)) {
 		retval = -EFAULT;
 		goto out;
@@ -207,6 +226,14 @@ static ssize_t simon_write(struct file *filp, const char __user *buff,
 		break;
 	}
 	retval = count;
+
+	/* Wake up the sleeping reads. 
+	 * This also kinda sucks and will be performed by 
+	 * everything that does a read. */
+	printk(KERN_WARNING "process %i (%s) waking readers!\n",
+			current -> pid, current -> comm);
+	simon_lock = 1;
+	wake_up_interruptible(&simon_queue);
 out:
 	return retval;
 }
