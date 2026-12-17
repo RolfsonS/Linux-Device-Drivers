@@ -6,12 +6,15 @@
 #include <unistd.h>
 #include <linux/ioctl.h>
 #include <sys/ioctl.h>
+#include <poll.h>
 
 /* IOCTL for this driver. */
 #define SIMON_IOC_MAGIC 'x'
 #define SIMON_IOTEST1 _IO(SIMON_IOC_MAGIC, 0)
 #define SIMON_IOTEST2 _IO(SIMON_IOC_MAGIC, 1)
 
+/* For testing polling outside of main. */
+void test_poll(void);
 
 int main() {
  	char *buff = (char*) malloc(256);
@@ -50,6 +53,25 @@ int main() {
 
 	close(sd);
 	free(buff);
+
+	test_poll();
 	return 0;
 }
+
+
+
+void test_poll() {
+	
+
+	return;
+}
+
+
+
+
+
+
+
+
+
 

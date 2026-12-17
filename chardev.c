@@ -26,6 +26,7 @@
 #include <linux/ioctl.h>
 #include <linux/wait.h>
 #include <linux/sched.h>
+#include <linux/poll.h>
 
 MODULE_LICENSE("GPL");
 
@@ -40,6 +41,7 @@ static ssize_t simon_write(struct file*, const char __user*, size_t, loff_t*);
 static int simon_open(struct inode*, struct file*);
 static int simon_release(struct inode*, struct file*);
 static long simon_unlocked_ioctl(struct file*, unsigned int, unsigned long);
+static __poll_t simon_poll(struct file*, struct poll_table_struct*);
 
 /* _simon_dev struct, only containes cdev info right now. */
 struct _simon_dev {
@@ -60,6 +62,7 @@ struct file_operations simon_fops = {
 	.read = simon_read,
 	.write = simon_write,
 	.unlocked_ioctl = simon_unlocked_ioctl,
+	.poll = simon_poll,
 };
 
 /* Decl for /proc show operation. */
@@ -259,6 +262,18 @@ static long simon_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned l
 static int simon_show(struct seq_file *s, void *v) {
 	seq_printf(s, "Buffer size: %d\n", SIMON_SIZE);
 	return 0;
+}
+
+static __poll_t simon_poll(struct file *filp, struct poll_table_struct *wait) {
+	unsigned int mask = 0;
+	
+	/* Add to wait queue? */
+	printk(KERN_WARN "Before sleep for %i\n",
+			current -> pid);
+	poll_wait(filp, &simon_queue, wait);
+	printk(KERN_WARN "After sleep for %i\n",
+			current -> pid);
+	return mask;
 }
 
 /* Notes-----
