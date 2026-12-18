@@ -268,11 +268,14 @@ static __poll_t simon_poll(struct file *filp, struct poll_table_struct *wait) {
 	unsigned int mask = 0;
 	
 	/* Add to wait queue? */
-	printk(KERN_WARN "Before sleep for %i\n",
-			current -> pid);
+	printk(KERN_WARNING "Before sleep for %i (%s) \n",
+			current -> pid, current -> comm);
 	poll_wait(filp, &simon_queue, wait);
-	printk(KERN_WARN "After sleep for %i\n",
-			current -> pid);
+	printk(KERN_WARNING "After sleep for %i (%s) \n",
+			current -> pid, current -> comm);
+	if(filp -> f_pos > 0) {
+		mask |= POLLIN;
+	}
 	return mask;
 }
 

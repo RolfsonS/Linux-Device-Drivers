@@ -1,5 +1,7 @@
 /* Userspace program to open, read, write, and close the char dev driver I 
- * am currently working on. */
+ * am currently working on. 
+ *
+ * This should block on the first call to read() in main(), and uses poll() in the second part. */
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,8 +63,25 @@ int main() {
 
 
 void test_poll() {
-	
+	struct pollfd *pfd = (struct pollfd*) 
+		malloc(sizeof(struct pollfd));
+	/* Reopen the file descriptor, but wait for the poll. */
+	int sd = open("dev/simon_driver", O_RDWR);
+	pfd -> fd = sd;
+	pfd -> events = POLLIN;
 
+	printf("Before POLL\n");
+	int ready = poll(pfd, 1, -1);
+	if(ready < 0) {
+		printf("FAILED TO POLL\n");
+		return;
+	}
+	if((pfd -> revents) & POLLIN) {
+		printf("WORKED\n");
+	}
+
+	close(sd);
+	free(pfd);
 	return;
 }
 
